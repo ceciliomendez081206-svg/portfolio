@@ -1,130 +1,129 @@
-import fs from 'fs/promises'
-import path from 'path'
+import { Resend } from "resend";
+
+const MAX_BODY_BYTES = 16 * 1024;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function getOptionalString(payload, key, maxLength) {
+  const value = payload[key];
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") throw new Error("Invalid input.");
+
+  const trimmed = value.trim();
+  if (trimmed.length > maxLength) throw new Error("Invalid input.");
+  return trimmed;
+}
+
+async function parsePayload(req) {
+  const declaredLength = Number(req.headers?.["content-length"]);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    throw new Error("Invalid request body.");
+  }
+
+  let payload = req.body;
+  if (Buffer.isBuffer(payload)) {
+    payload = payload.toString("utf8");
+  }
+
+  if (typeof payload === "string") {
+    payload = JSON.parse(payload);
+  } else if (payload === undefined && typeof req.json === "function") {
+    payload = await req.json();
+  }
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Invalid request body.");
+  }
+
+  if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_BODY_BYTES) {
+    throw new Error("Invalid request body.");
+  }
+
+  return payload;
+}
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST')
-    return res.status(405).json({ error: 'Method not allowed' })
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ error: "Method not allowed." });
   }
 
-  let payload
+  let payload;
   try {
-    payload = await req.json()
-  } catch (err) {
-    return res.status(400).json({ error: 'Invalid JSON' })
+    payload = await parsePayload(req);
+  } catch {
+    return res.status(400).json({ error: "Invalid or oversized request body." });
   }
 
-  // If a webhook is configured (Slack, Zapier, etc.), forward the payload.
-  if (process.env.FEEDBACK_WEBHOOK) {
-    try {
-      const r = await fetch(process.env.FEEDBACK_WEBHOOK, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (!r.ok) throw new Error('Webhook responded with ' + r.status)
-      return res.status(200).json({ ok: true, forwarded: true })
-    } catch (err) {
-      console.error('Webhook forward failed:', err.message)
-      // fall through to local store fallback
-    }
-  }
-  // Try Airtable and Supabase if configured (server-side).
-  const results = {}
+  let name;
+  let email;
+  let message;
+  let subject;
+  let type;
 
-  async function tryAirtable(payload) {
-    const API_KEY = process.env.FEEDBACK_AIRTABLE_API_KEY
-    const BASE = process.env.FEEDBACK_AIRTABLE_BASE
-    const TABLE = process.env.FEEDBACK_AIRTABLE_TABLE
-    if (!API_KEY || !BASE || !TABLE) return false
-    try {
-      const url = `https://api.airtable.com/v0/${BASE}/${encodeURIComponent(TABLE)}`
-      const fields = {}
-      for (const k of Object.keys(payload || {})) {
-        const v = payload[k]
-        fields[k] = typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')
-      }
-      const r = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ fields }),
-      })
-      if (!r.ok) {
-        const txt = await r.text()
-        console.error('Airtable insert failed:', r.status, txt)
-        return false
-      }
-      return true
-    } catch (err) {
-      console.error('Airtable error:', err)
-      return false
-    }
-  }
-
-  async function trySupabase(payload) {
-    const SUPABASE_URL = process.env.SUPABASE_URL
-    const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
-    const TABLE = process.env.SUPABASE_TABLE
-    if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !TABLE) return false
-    try {
-      const url = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${TABLE}`
-      const r = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
-          Prefer: 'return=representation',
-        },
-        body: JSON.stringify(payload),
-      })
-      if (!r.ok) {
-        const txt = await r.text()
-        console.error('Supabase insert failed:', r.status, txt)
-        return false
-      }
-      return true
-    } catch (err) {
-      console.error('Supabase error:', err)
-      return false
-    }
-  }
-
-  // Attempt both integrations (collect results). Prefer any successful server-side persistence.
   try {
-    if (process.env.FEEDBACK_AIRTABLE_API_KEY && process.env.FEEDBACK_AIRTABLE_BASE && process.env.FEEDBACK_AIRTABLE_TABLE) {
-      results.airtable = await tryAirtable(payload)
+    name = getOptionalString(payload, "name", 100);
+    email = getOptionalString(payload, "email", 254);
+    message = getOptionalString(payload, "message", 2000);
+    if (!message) message = getOptionalString(payload, "feedback", 2000);
+    subject = getOptionalString(payload, "subject", 150);
+    type = payload.type ?? (subject ? "contact" : "feedback");
+
+    if (email && !EMAIL_PATTERN.test(email)) throw new Error("Invalid input.");
+    if (!message) throw new Error("Invalid input.");
+    if (type !== "contact" && type !== "feedback") throw new Error("Invalid input.");
+    if (payload.website !== undefined && typeof payload.website !== "string") {
+      throw new Error("Invalid input.");
     }
-    if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_TABLE) {
-      results.supabase = await trySupabase(payload)
-    }
-    if (Object.values(results).some(Boolean)) {
-      return res.status(200).json({ ok: true, results })
-    }
-  } catch (err) {
-    console.error('Integration attempt failed:', err)
+    if (payload.website?.trim()) throw new Error("Invalid input.");
+  } catch {
+    return res.status(400).json({ error: "Please check your submission and try again." });
   }
 
-  // Fallback: store submissions in repo's /data/feedback_submissions.json (useful for local testing)
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM;
+  const to = process.env.CONTACT_TO_EMAIL;
+  if (!apiKey || !from || !to) {
+    console.error("Email delivery is not configured.");
+    return res.status(500).json({ error: "Email delivery is not configured." });
+  }
+
+  const safeName = name.replace(/[\r\n]+/g, " ").trim() || "visitor";
+  const emailSubject = type === "contact"
+    ? `[Portfolio] New contact from ${safeName}`
+    : "[Portfolio] New feedback";
+  const emailText = [
+    `Type: ${type}`,
+    `Name: ${name || "Not provided"}`,
+    `Email: ${email || "Not provided"}`,
+    ...(subject ? [`Subject: ${subject}`] : []),
+    "",
+    "Message:",
+    message,
+  ].join("\n");
+
   try {
-    const dataDir = path.join(process.cwd(), 'data')
-    await fs.mkdir(dataDir, { recursive: true })
-    const file = path.join(dataDir, 'feedback_submissions.json')
-    let list = []
-    try {
-      const text = await fs.readFile(file, 'utf8')
-      list = JSON.parse(text)
-    } catch (e) {
-      // ignore, start fresh
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({
+      from,
+      to,
+      ...(email ? { replyTo: email } : {}),
+      subject: emailSubject,
+      text: emailText,
+    });
+
+    if (error) {
+      console.error("Resend email send failed.", {
+        name: error.name,
+        statusCode: error.statusCode,
+      });
+      return res.status(500).json({ error: "Unable to send your message right now." });
     }
-    list.push({ ...payload, receivedAt: new Date().toISOString() })
-    await fs.writeFile(file, JSON.stringify(list, null, 2), 'utf8')
-    return res.status(200).json({ ok: true, stored: true })
-  } catch (err) {
-    console.error('Save fallback failed:', err)
-    return res.status(500).json({ error: 'Failed to persist feedback' })
+
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    console.error("Resend email send failed.", {
+      name: error instanceof Error ? error.name : "UnknownError",
+    });
+    return res.status(500).json({ error: "Unable to send your message right now." });
   }
 }

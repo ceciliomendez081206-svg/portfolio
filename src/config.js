@@ -5,7 +5,6 @@ export default {
     gaMeasurementId: '', // set if using Google Analytics (G-...)
   },
   feedback: {
-    endpoint: '/api/feedback', // optional: POST endpoint to send feedback JSON {name,email,message}
-    storeLocal: true, // store feedback in localStorage when endpoint is not provided
+    endpoint: '/api/feedback',
   },
 }

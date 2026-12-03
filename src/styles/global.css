@@ -28,6 +28,16 @@ html {
   scroll-behavior: smooth;
 }
 
+.honeypot-field {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .portfolio-root,
 .portfolio-root * {
   transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;

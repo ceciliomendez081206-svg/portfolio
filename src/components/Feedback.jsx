@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import config from '../config.js';
 import { Mail } from 'lucide-react';
 
@@ -7,49 +7,40 @@ export default function Feedback() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [website, setWebsite] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [status, setStatus] = useState({ type: '', message: '' });
 
-  useEffect(() => {
-    const savedPref = localStorage.getItem('feedback_last');
-    if (savedPref) {
-      const obj = JSON.parse(savedPref);
-      setName(obj.name || '');
-      setEmail(obj.email || '');
-    }
-  }, []);
+  async function submit(event) {
+    event.preventDefault();
+    setIsSubmitting(true);
+    setStatus({ type: '', message: '' });
 
-  async function submit(e) {
-    e && e.preventDefault();
-    const payload = { name, email, message, ts: Date.now() };
+    try {
+      const response = await fetch(config.feedback.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'feedback', name, email, message, website }),
+      });
+      const result = await response.json().catch(() => null);
 
-    if (config.feedback && config.feedback.endpoint) {
-      try {
-        const res = await fetch(config.feedback.endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error('Network response not ok');
-        setSaved(true);
-        setMessage('');
-      } catch (err) {
-        // fallback to local storage
-        saveLocally(payload);
-        setSaved(true);
+      if (!response.ok || result?.ok !== true) {
+        throw new Error(result?.error || 'Your feedback could not be sent.');
       }
-    } else if (config.feedback && config.feedback.storeLocal) {
-      saveLocally(payload);
-      setSaved(true);
+
       setMessage('');
+      setWebsite('');
+      setStatus({ type: 'success', message: 'Thanks — your feedback was sent.' });
+    } catch (error) {
+      setStatus({
+        type: 'error',
+        message: error instanceof Error
+          ? `${error.message} Please try again.`
+          : 'Your feedback could not be sent. Please try again.',
+      });
+    } finally {
+      setIsSubmitting(false);
     }
-
-    localStorage.setItem('feedback_last', JSON.stringify({ name, email }));
-  }
-
-  function saveLocally(payload) {
-    const prev = JSON.parse(localStorage.getItem('feedback_store') || '[]');
-    prev.push(payload);
-    localStorage.setItem('feedback_store', JSON.stringify(prev));
   }
 
   return (
@@ -75,17 +66,39 @@ export default function Feedback() {
             style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 18, width: 420, maxWidth: '94%' }}
           >
             <h3 style={{ marginBottom: 8 }}>Send feedback</h3>
-            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>Name</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' }} />
-            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>Email</label>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' }} />
-            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>Message</label>
-            <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={5} style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' }} />
+            <div className="honeypot-field" aria-hidden="true">
+              <label htmlFor="feedback-website">Leave this field empty</label>
+              <input
+                id="feedback-website"
+                name="website"
+                type="text"
+                value={website}
+                onChange={(event) => setWebsite(event.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+              />
+            </div>
+            <label htmlFor="feedback-name" style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>Name (optional)</label>
+            <input id="feedback-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} style={{ width: '100%', padding: 8, marginBottom: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' }} />
+            <label htmlFor="feedback-email" style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>Email (optional)</label>
+            <input id="feedback-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} style={{ width: '100%', padding: 8, marginBottom: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' }} />
+            <label htmlFor="feedback-message" style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>Message</label>
+            <textarea id="feedback-message" value={message} onChange={(event) => setMessage(event.target.value)} rows={5} maxLength={2000} required style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' }} />
             <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)}>Cancel</button>
-              <button type="submit" className="btn btn-primary">Send</button>
+              <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                {isSubmitting ? 'Sending...' : 'Send'}
+              </button>
             </div>
-            {saved && <div style={{ marginTop: 10, color: 'var(--mint)' }}>Thanks — saved.</div>}
+            {status.message && (
+              <p
+                role={status.type === 'error' ? 'alert' : 'status'}
+                aria-live="polite"
+                style={{ marginTop: 10, color: status.type === 'error' ? '#ff8181' : 'var(--mint)' }}
+              >
+                {status.message}
+              </p>
+            )}
           </form>
         </div>
       )}

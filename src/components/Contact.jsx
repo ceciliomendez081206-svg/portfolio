@@ -4,7 +4,13 @@ import config from "../config.js";
 import ScrollRevealSection from "./ScrollRevealSection.jsx";
 
 export default function Contact() {
-  const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    subject: "",
+    message: "",
+    website: "",
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ type: "", message: "" });
 
@@ -23,20 +29,21 @@ export default function Contact() {
       const response = await fetch(config.feedback.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, ts: Date.now() }),
+        body: JSON.stringify({ ...form, type: "contact" }),
       });
+      const result = await response.json().catch(() => null);
 
-      if (!response.ok) {
-        throw new Error(`The message could not be sent (server returned ${response.status}).`);
+      if (!response.ok || result?.ok !== true) {
+        throw new Error(result?.error || "The message could not be sent.");
       }
 
-      setForm({ name: "", email: "", subject: "", message: "" });
+      setForm({ name: "", email: "", subject: "", message: "", website: "" });
       setFeedback({ type: "success", message: "Thanks for reaching out! Your message was sent." });
     } catch (error) {
       setFeedback({
         type: "error",
         message: error instanceof Error
-          ? `${error.message} Please try again later.`
+          ? `${error.message} Please try again.`
           : "Your message could not be sent. Please try again later.",
       });
     } finally {
@@ -59,7 +66,7 @@ export default function Contact() {
           </div>
           <div className="contact-form-row">
             <div className="contact-field">
-              <label htmlFor="contact-name">Name</label>
+              <label htmlFor="contact-name">Name (optional)</label>
               <input
                 id="contact-name"
                 name="name"
@@ -68,11 +75,10 @@ export default function Contact() {
                 value={form.name}
                 onChange={updateField}
                 maxLength={100}
-                required
               />
             </div>
             <div className="contact-field">
-              <label htmlFor="contact-email">Email</label>
+              <label htmlFor="contact-email">Email (optional)</label>
               <input
                 id="contact-email"
                 name="email"
@@ -81,7 +87,6 @@ export default function Contact() {
                 value={form.email}
                 onChange={updateField}
                 maxLength={254}
-                required
               />
             </div>
           </div>
@@ -94,7 +99,6 @@ export default function Contact() {
               value={form.subject}
               onChange={updateField}
               maxLength={150}
-              required
             />
           </div>
           <div className="contact-field">
@@ -105,8 +109,20 @@ export default function Contact() {
               value={form.message}
               onChange={updateField}
               rows={6}
-              maxLength={5000}
+              maxLength={2000}
               required
+            />
+          </div>
+          <div className="honeypot-field" aria-hidden="true">
+            <label htmlFor="contact-website">Leave this field empty</label>
+            <input
+              id="contact-website"
+              name="website"
+              type="text"
+              value={form.website}
+              onChange={updateField}
+              tabIndex={-1}
+              autoComplete="off"
             />
           </div>
           <button className="btn btn-primary contact-submit" type="submit" disabled={isSubmitting}>

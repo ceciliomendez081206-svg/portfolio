@@ -52,6 +52,22 @@ export const PROJECTS = [
     stack: ["HTML", "CSS", "JavaScript"],
   },
   {
+    title: "Krispy Kreme Inventory & Ordering System",
+    path: "~/projects/krispy-kreme",
+    status: "done",
+    description:
+      "A browser-based inventory and ordering prototype for managing products, sales, deliveries, freshness, and production forecasts.",
+    stack: ["HTML", "CSS", "JavaScript"],
+  },
+  {
+    title: "Brews & Blessings",
+    path: "~/projects/brews-blessings",
+    status: "done",
+    description:
+      "A point-of-sale and inventory management system for a coffee mix shop, with separate owner and barista workflows.",
+    stack: ["HTML", "CSS", "JavaScript", "FastAPI", "PostgreSQL"],
+  },
+  {
     title: "E-Commerce Platform",
     path: "~/projects/ecommerce-oop",
     status: "done",
